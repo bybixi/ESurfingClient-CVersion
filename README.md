@@ -2,7 +2,20 @@
 
 > 本项目 fork 自 [BadGhost520/ESurfingClient-CVersion](https://github.com/BadGhost520/ESurfingClient-CVersion)，修复了导致路由器断网、内存泄漏、磁盘写爆、DNS 崩溃等多个关键问题。
 
-> **最新编译**: [v2.0.5-r1](https://github.com/bybixi/ESurfingClient-CVersion/releases/tag/v2.0.5-r1)
+> **最新编译**: [v2.3.2-r3](https://github.com/bybixi/ESurfingClient-CVersion/releases/tag/v2.3.2-r3)
+
+## v2.3.2-r3 更新
+
+本版基于上游 v2.3.2-r2，合入本 Fork 的两组修复。
+
+- 修复线程传参、空配置文件句柄泄漏和 XML 异常路径内存泄漏，补充 HTTP、配置及数字解析边界检查。
+- 控制通道令牌生成失败时停止启动，Linux 服务卸载失败时返回错误。
+- OpenWrt 服务启停时，在没有认证实例运行的情况下归档日志，按修改时间合计保留最近 10 份归档和轮转日志。清理 LuCI 安装暂存文件和卸载残留 ACL。
+
+[安装方法](#安装方法) · [全部版本](https://github.com/bybixi/ESurfingClient-CVersion/releases)
+
+<details>
+<summary>旧版 v2.0.5-r1 运行截图与修复记录（仅供历史参考）</summary>
 
 ## 本人路由器7天负载下实际运行情况
 
@@ -73,26 +86,16 @@
 | SDK 缓存导致不重编译 | 先 `rm -rf` 缓存再 `cp` 源码 |
 | 缺少快速 C 代码检查 | 新增桌面 Linux 与 OpenWrt 两套 C11 `-fsyntax-only` CI |
 
+</details>
+
 ## 安装方法
 
-### OpenWrt (mediatek_filogic)
+从 [Releases](https://github.com/bybixi/ESurfingClient-CVersion/releases/latest) 下载对应平台的文件。OpenWrt 主程序按软件包架构命名，LuCI 选同版本、同格式的 all 包。
 
-```bash
-wget https://github.com/bybixi/ESurfingClient-CVersion/releases/download/v2.0.5-r1/esurfingclient_2.0.5-1_mediatek_filogic.ipk -O /tmp/esurfingclient.ipk
-opkg install /tmp/esurfingclient.ipk --force-reinstall
-/etc/init.d/esurfingclient restart
-```
-
-### 验证修复
-
-```bash
-# 确认是修复版（应输出 1）
-strings /usr/bin/esurfingclient | grep -c reset_network_state
-```
-
-### 其它架构
-
-从 [Releases](https://github.com/bybixi/ESurfingClient-CVersion/releases) 下载。
+- 升级前备份 /etc/config/esurfingclient 和 /etc/esurfingclient/ 下的现有配置，使用自定义目录时一并备份。请勿先卸载主程序，卸载脚本会清理配置。
+- mediatek/filogic 和 qualcommax/ipq60xx 通常选 aarch64_cortex-a53，ramips/mt7621 选 mipsel_24kc。请以路由器报告的架构为准。
+- 使用 opkg 的设备选 IPK，使用 apk 的设备选 APK。请先与 Release 中的 SHA256SUMS 对照校验。
+- 升级时服务可能重启，请预留校园网重新认证时间。
 
 ## 原项目说明
 
@@ -107,14 +110,14 @@ strings /usr/bin/esurfingclient | grep -c reset_network_state
 | Windows | x86_64 | / |
 | Linux | x86_64 | / |
 | macOS | x86_64 / arm64 | / |
-| OpenWrt | x86_64 / ramips_mt7621 / qualcommax_ipq60xx / mediatek_filogic | opkg / apk |
+| OpenWrt | x86_64 / mipsel_24kc / aarch64_cortex-a53 / aarch64_generic | opkg / apk |
 
 ## 使用教程
 
-- [Windows, Linux, macOS 环境](Desktop.md)
-- [OpenWRT 环境](OpenWRT.md)
-- [OpenWRT 进阶 - 多播](OpenWRT_mwan3.md)
-- [自行编译指南](Compile.md)
+- [Windows, Linux, macOS 环境](docs/Desktop.md)
+- [OpenWRT 环境](docs/OpenWRT.md)
+- [OpenWRT 进阶 - 多播](docs/OpenWRT_mwan3.md)
+- [自行编译指南](docs/Compile.md)
 
 ## AI 辅助声明
 
