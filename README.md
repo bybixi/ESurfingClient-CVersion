@@ -1,154 +1,133 @@
-# ESurfingClient-CVersion > [最新版本](https://github.com/BadGhost520/ESurfingClient-CVersion/releases/latest/)
+ # ESurfingClient-C (修复版)
 
-**根据 [Rsplwe](https://github.com/Rsplwe) 佬的 Kotlin 源码编写的纯 C 版本的 `广东` 天翼校园认证客户端** 👍
+> 本项目 fork 自 [BadGhost520/ESurfingClient-CVersion](https://github.com/BadGhost520/ESurfingClient-CVersion)，修复了导致路由器断网、内存泄漏、磁盘写爆、DNS 崩溃等多个关键问题。
 
-**使用了 [cJSON](https://github.com/DaveGamble/cJSON), [mongoose](https://github.com/cesanta/mongoose), [curl](https://github.com/curl/curl) 开源库**
+> **最新编译**: [v2.0.5-r1](https://github.com/bybixi/ESurfingClient-CVersion/releases/tag/v2.0.5-r1)
 
-**优点是主程序文件超级小 (所有版本均是仅占用 200-300kB 左右的储存空间😋), 并且跨平台跨架构能力超强**
+## 本人路由器7天负载下实际运行情况
 
-**目前有支持 Windows, Linux, MacOS, OpenWRT, Android(仅二进制文件) 平台**
+<img width="2560" height="1271" alt="image" src="https://github.com/user-attachments/assets/e54ad461-f731-48c4-9878-bdb98a41f679" />
 
-**安卓安装包和安卓面具模块版可前往 [Ironjhin](https://github.com/Ironjhin) 制作的 [EsurfingClient_Android](https://github.com/Ironjhin/EsurfingClient_Android)**
+## 与上游版本的区别
 
-> [!WARNING]
-> 程序只负责在不同平台登录校园网
-> 
-> 不负责包括但不限于无视用户数限制登录等不合规操作
->
-> 仅供学习参考
->
-> 不要让我发现有人拿去做路由器贩卖喔
+### 断网修复（核心）
 
-> [!NOTE]
-> `非广东` 省的地区因为认证流程不同所以不一定可行
->
-> 正在努力添加功能并修复 bug
+| 问题 | 根因 | 修复 |
+|------|------|------|
+| 进程挂死无日志 | `curl_easy_perform()` 卡在 DNS 解析，无连接超时 | `CURLOPT_CONNECTTIMEOUT` (5s) + `CURLOPT_NOSIGNAL` |
+| 内存泄漏 OOM | 5 个函数中 `body_data` 未释放 | 所有 `get()`/`post()` 返回后 `free(body_data)` |
+| 重连认证失败 | `s_school_id`/`s_domain`/`s_area` 用过期值 | 重连前 `reset_network_state()` 清空 |
+| 重定向 URL 过期 | `last_location_lock` 不重置 | `clean()` 中重置 |
 
-> [!TIP]
-> 要是有人能一起维护这个项目, 那将是极好的😋
+### 磁盘/DNS 修复
 
-## 附上作者自用 K2P 路由器安装本包之后的资源占用情况⬇ (图中还安装了 MWAN3 插件)
+| 问题 | 根因 | 修复 |
+|------|------|------|
+| `/tmp` 被日志写满 | `log_lv=VERBOSE` 每秒 1 条，2 天写满 117MB | 默认 WARN，256KB 轮转，最多 2 个文件 |
+| DNS 打挂 dnsmasq | 每秒 curl 无 DNS 缓存 | `CURLOPT_DNS_CACHE_TIMEOUT=300s` |
+| 高频 CPU/网络 | 在线每秒 `check_network_status()` | 轮询间隔 1s → 5s |
+| procd 日志刷屏 (r7) | `stdout 1/stderr 1` 所有日志重复输出到系统日志 | 改为 `stdout 0/stderr 0` |
+| 配置文件默认 VERBOSE (r7) | 多处 `log_lv` 默认值不一致 (4/5/6) | 统一为 3 (WARN)：config.json、LuCI、代码 |
 
-![Please refresh](docs/assets/1.png) ![Please refresh](docs/assets/2.png) ![Please refresh](docs/assets/3.png)
+### 多线程优雅退出
 
-> [!TIP]
-> 经实测, 运行十天后运行内存占用仅增加 28 kB 左右
->
-> 初运行 (单账号)
->
-> VmPeak: 912 kB, VmSize: 800 kB, VmHWM: 536 kB, VmRSS: 536 kB
->
-> 十天后 (单账号)
->
-> VmPeak: 1088 kB, VmSize: 884 kB, VmHWM: 668 kB, VmRSS: 564 kB
-> 
-> 4 级信息级日志文件轮换后占用 1 mB 左右
+| 问题 | 修复 |
+|------|------|
+| `run()` `retry_*` 是 `static` 共享变量 → 数据竞争 | `static _Thread_local` |
+| watchdog `sim_thread_destroy()` 释放运行中的线程 | 设 `is_running=false` 等待自然退出 |
+| `term()` 重试不检查退出标志 | `g_thread_keep_alive` 检查 |
+| `get_last_location()` 重定向死循环 | 退出信号检查 |
+| `shut()` 线程句柄 + 数组泄漏 | `free(thread)` + `free(g_prog_status)` |
+| `clean_logger()` `return` 后死代码 (r7) | 关闭 handle 后清理无法执行的 rename 逻辑 |
+### r1 (2.0.5) 安全与可用性加固
 
-# [更新日志](CHANGELOG.md)
+| 范围 | 修复 |
+|------|------|
+| 凭据泄露 | 登录 XML 含明文账号密码，VERBOSE 级别会把整段内容写进 `run.log`；改为只记录长度，内容一律不回显 |
+| 文件权限 | 配置与日志文件改为以 `0600` 创建；原来受 umask 影响是 `0644`，同机其他用户可以读到密码 |
+| 本地 Web 鉴权 | `/api/getConfigs` 增加 `Host` / `Origin` 校验，挡住 DNS rebinding 读取账号；配置不可用时返回空配置而不是 500 |
+| 配置自锁 | 配置损坏不再直接退出或死等，改为周期重读，文件改好后自动继续；Web 服务提前到配置之前启动，页面始终能打开 |
+| 网络检测 | 主检测地址失败时退到固定 IP 备用地址（`1.1.1.1`），不再把 DNS 抖动当成断网 |
+| 构建可信度 | 8 个 OpenWrt 构建加 `set -eo pipefail`，并对产物做存在性断言；原来 `make ... \| tail` 会吞掉失败码，缺包也显示成功 |
+| 打包 | 去掉 `postinst` 里多余的 `restart`（装一次包会启动两遍）；init 脚本补 `term_timeout 15`，并在停止时归档 `run.log` |
 
-# 目前支持的系统和架构
+### r7 稳定性与安全加固
 
-### 主程序 (插件包)
+| 范围 | 修复 |
+|------|------|
+| 并发状态 | 运行状态改用 C11 原子变量；认证线程的 XML、网络响应头状态改为线程局部存储 |
+| 线程创建 | 修复将普通指针存入函数指针数组导致的未定义行为 |
+| 安全退出 | 信号处理器只设置退出标志，由主线程统一停止 Web、认证线程、curl 和日志系统 |
+| 网络请求 | 统一初始化/清理 libcurl，限制响应体大小，并对响应头长度和回调乘法溢出进行检查 |
+| 配置读取 | 限制配置文件大小，校验 JSON 类型、账号字段长度、账号数量和 OpenWrt `mark` 值 |
+| 加解密 | 拒绝非法十六进制字符及非完整分组密文，补充长度溢出检查 |
+| Web 管理页 | 仅监听 `127.0.0.1:8888`，配置接口不再返回明文密码，并修复重复响应与 JSON 泄漏 |
+| OpenWrt/LuCI | 主程序包按目标架构构建，收紧日志 ACL，并修复卸载脚本清理路径 |
 
-|  系统   |               架构               | 包管理器 |     理论最低支持版本      |        推荐版本         |
-|:-------:|:--------------------------------:|:--------:|:-------------------------:|:-----------------------:|
-| Windows |        x86_64/x86/aarch64        | portable |     Windows Vista x64     |     Windows 10 x64	      |
-|  Linux  | x86_64/aarch64/armv7/loongarch64 | portable |        glibc 2.36         |       glibc 2.39        |
-| Android |   x86_64/arm64-v8a/armeabi-v7a   | portable |         Android 7         |       Android 10        |
-|  macOS  |              x86_64              | portable |         macOS 12          |        macOS 13         |
-|  macOS  |             aarch64              | portable |         macOS 13          |        macOS 14         |
-| OpenWRT |  [All](docs/OpenWRT_targets.md)  | opkg/apk | OpenWRT 15.05/25.12.0-rc1 | OpenWRT 19.07.0/25.12.0 |
+### CI 修复
 
-### OpenWRT LuCI 插件包
+| 问题 | 修复 |
+|------|------|
+| `feeds install esurfingclient` 失败 | 本地包不需要 |
+| `workflow_dispatch` `inputs` 为空 | `\|\| '默认值'` fallback |
+| SDK 缓存导致不重编译 | 先 `rm -rf` 缓存再 `cp` 源码 |
+| 缺少快速 C 代码检查 | 新增桌面 Linux 与 OpenWrt 两套 C11 `-fsyntax-only` CI |
 
-|  系统   |              架构              | 包管理器 |     理论最低支持版本      |        推荐版本         |
-|:-------:|:------------------------------:|:--------:|:-------------------------:|:-----------------------:|
-| OpenWRT | [All](docs/OpenWRT_targets.md) | opkg/apk | OpenWRT 15.05/25.12.0-rc1 | OpenWRT 19.07.0/25.12.0 |
+## 安装方法
 
-### OpenWRT 快速架构自查指令
+### OpenWrt (mediatek_filogic)
 
-#### opkg 包管理器
-
-```shell
-# 指令
-opkg print-architecture
-# 示例输出
-arch all 1
-arch noarch 1
-arch mipsel_24kc 10 # mipsel_24kc 即为要下载的架构
+```bash
+wget https://github.com/bybixi/ESurfingClient-CVersion/releases/download/v2.0.5-r1/esurfingclient_2.0.5-1_mediatek_filogic.ipk -O /tmp/esurfingclient.ipk
+opkg install /tmp/esurfingclient.ipk --force-reinstall
+/etc/init.d/esurfingclient restart
 ```
 
-#### apk 包管理器
+### 验证修复
 
-```shell
-# 指令
-cat /etc/apk/arch
-# 示例输出
-mipsel_24kc # mipsel_24kc 即为要下载的架构
+```bash
+# 确认是修复版（应输出 1）
+strings /usr/bin/esurfingclient | grep -c reset_network_state
 ```
 
-> [!NOTE]
-> 实在找不到可以在这查 ☞ [吃什么](docs/OpenWRT_targets.md)
+### 其它架构
 
-> [!TIP]
-> 如果有其它兼容需求, 可以提交一个 issue, 会尝试进行兼容
-> 
-> 务必要在 issue 中提供系统和 cpu 型号, 架构等信息
->
-> OpenWRT 系统只会有 OpenWRT 官方所支持的架构
+从 [Releases](https://github.com/bybixi/ESurfingClient-CVersion/releases) 下载。
 
-# 文档
+## 原项目说明
 
-[**Windows, Linux, MacOS 环境使用教程**](docs/Desktop.md)
+根据 Rsplwe 大佬的 Kotlin 源码编写的纯 C 版本天翼校园认证客户端。程序文件仅 2MB，跨平台跨架构，支持 OpenWrt / Windows / Linux / macOS。
 
-[**OpenWRT 环境使用教程**](docs/OpenWRT.md)
+> 理论上只要是用天翼校园网客户端的学校都可以用，不论省份。
 
-[**OpenWRT 进阶 - 多拨教程**](docs/OpenWRT_mwan3.md)
+## 支持的系统和架构
 
-[**程序自行编译教程**](docs/Compile.md)
+| 系统 | 架构 | 包管理器 |
+|:---:|:---:|:---:|
+| Windows | x86_64 | / |
+| Linux | x86_64 | / |
+| macOS | x86_64 / arm64 | / |
+| OpenWrt | x86_64 / ramips_mt7621 / qualcommax_ipq60xx / mediatek_filogic | opkg / apk |
 
-[**OpenWRT 系统目标平台自查教程**](docs/OpenWRT_targets.md)
+## 使用教程
 
-[**Q&A**](docs/Q&A.md)
+- [Windows, Linux, macOS 环境](Desktop.md)
+- [OpenWRT 环境](OpenWRT.md)
+- [OpenWRT 进阶 - 多播](OpenWRT_mwan3.md)
+- [自行编译指南](Compile.md)
 
-# 其他
+## AI 辅助声明
 
-## 关于日志系统
+本项目修复由 AI 辅助完成：
 
-- 可控制日志存放路径, OpenWRT 系统默认在 /var/log/esurfing 新建 logs 目录, 非 OpenWRT 系统默认在程序目录新建 logs 目录
-- 程序运行时, logs 目录下会生成实时更新的 run.log 日志文件
-- 程序退出时, run.log 日志文件会被重命名为 <时间>.log (比如 19700101-114514.log)
-- 日志行数超过 10000 行会进行轮转操作
+- **DeepSeek** / **MiMo** — 代码编写
+- **ChatGPT** — 代码审查
+- **Claude Code** / **Codex** 插件 — 代码编写与集成
 
-## 广东天翼校园网 QQ 交流群 (转自 [ESurfingPy-CLI](https://github.com/Pandaft/ESurfingPy-CLI))
+所有 AI 产出均已人工审查确认后合并。
 
-### 群号: 791455104 [[点此加入]](http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=yTA84KiemCppMD5Y2CDepUsnVRo59dOS&authKey=CH%2Bb2yFiTVPqLOjdwrEGXGVvmhWTURTFX8yM5eRA7ipWh5fOKAIpJRqCKDIWZT7V&noverify=0&group_code=791455104)
+## 致谢
 
-## 赞助 👍
+原作者 [BadGhost520](https://github.com/BadGhost520) 及所有贡献者
 
-觉得好的话可以点击这个[神秘小链接](https://ifdian.net/a/badghost)或者下边的微信赞赏码给偶打点钱喵, 谢谢泥喵~
-
-<img alt="Please refresh" height="256" src="docs/assets/4.png" width="256"/>
-
-### 赞助者 ❤
-
-**感谢下面的赞助者支持👍**
-
-#### 爱发电
-
-<img alt="Please refresh" src="docs/assets/fund/aifadian/1.png"/>
-<img alt="Please refresh" src="docs/assets/fund/aifadian/2.png"/>
-<img alt="Please refresh" src="docs/assets/fund/aifadian/3.png"/>
-
-#### 微信
-
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/1.jpg" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/2.jpg" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/3.jpg" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/4.png" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/5.png" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/6.png" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/7.jpg" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/8.jpg" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/9.png" width="256"/>
-<img alt="Please refresh" height="256" src="docs/assets/fund/wechat/10.png" width="256"/>
+还有我的钱包（改这玩意烧了我差不多40块钱的token）
