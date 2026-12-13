@@ -66,6 +66,7 @@
   （`files/etc/init.d/esurfingclient` 的 `archive_previous_log`，挂在 `service_stopped` 上）。
   `run.log` 是多进程共用的，改名只能由一方来做，而 AUTH / WEB 角色在 `clean_logger()` 里刻意
   不改名（交给监管进程）；OpenWrt 上 procd 只跑 `--role auth`，没有监管进程，所以由脚本充当。
+  启动前若无认证实例，也会归档异常退出留下的日志。两处按修改时间合计保留最近 10 份归档和轮转日志。
   四点容易踩：
   - **别在 `stop_service` 里自己 `kill` 实例**。procd 分得清"服务被停"和"实例自己没了"：
     脚本抢先把进程杀掉，procd 会把它当成实例意外退出，按 `respawn 60 5 5` 排一次 5 秒后的重新

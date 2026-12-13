@@ -6,6 +6,7 @@ STOP=10
 USE_PROCD=1
 PROG=/usr/bin/esurfingclient
 
+LOG_KEEP=10
 LOG_DIR_DEFAULT=/var/log/esurfing/logs
 
 CFG_DIR_DEFAULT=/etc/esurfingclient
@@ -54,12 +55,29 @@ wait_network() {
   return 1
 }
 
+# 仅处理本程序生成的归档和轮转文件，不跟随符号链接。
+prune_archived_log() (
+  [ -n "$1" ] && cd "$1" || exit 0
+  local name count=0
+  ls -1t 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}(-[0-9]+|-[0-9]+-[0-9]+[.]rotate)?[.]log$' |
+  while IFS= read -r name; do
+      [ -f "$name" ] && [ ! -L "$name" ] || continue
+      count=$((count + 1))
+      if [ "$count" -gt "$LOG_KEEP" ]; then
+          rm -f "$name"
+      fi
+  done
+)
+
 archive_previous_log() {
   local log_dir log_file ts target n
   log_dir="$(get_log_dir)"
   log_file="$log_dir/run.log"
 
-  [ -s "$log_file" ] || return 0
+  if [ ! -s "$log_file" ]; then
+      prune_archived_log "$log_dir"
+      return 0
+  fi
 
   ts="$(date +%Y%m%d-%H%M%S)"
   target="$log_dir/$ts.log"
@@ -74,6 +92,7 @@ archive_previous_log() {
   if mv "$log_file" "$target" 2>/dev/null; then
       echo "esurfingclient: 上一轮的日志已归档为 ${target##*/}"
   fi
+  prune_archived_log "$log_dir"
 }
 
 boot() {
@@ -99,6 +118,7 @@ start_service() {
 
   # 换过配置目录时把旧配置搬过去 (幂等: 目标已存在就跳过)
   migrate_cfg "$cfg_dir"
+  [ -n "$(auth_pids)" ] || archive_previous_log
 
   local accounts
   accounts="$($PROG --list-accounts --config-dir "$cfg_dir" 2>/dev/null)"
