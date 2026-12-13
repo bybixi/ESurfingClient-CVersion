@@ -43,17 +43,27 @@ echo "正在配置 ESurfing 客户端 LuCI"
 
 if [ -f "/www/luci-static/resources/luci.js" ]; then
 	mkdir -p /www/luci-static/resources/view
-	cp /tmp/luci-staging/new/view/esurfingclient.js /www/luci-static/resources/view/
+	cp /tmp/luci-staging/new/view/esurfingclient.js /www/luci-static/resources/view/ || exit 1
 	mkdir -p /usr/share/luci/menu.d
-	cp /tmp/luci-staging/new/menu.d/luci-app-esurfingclient.json /usr/share/luci/menu.d/
+	cp /tmp/luci-staging/new/menu.d/luci-app-esurfingclient.json /usr/share/luci/menu.d/ || exit 1
 	mkdir -p /usr/share/rpcd/acl.d
-	cp /tmp/luci-staging/new/acl.d/luci-app-esurfingclient.json /usr/share/rpcd/acl.d/
+	cp /tmp/luci-staging/new/acl.d/luci-app-esurfingclient.json /usr/share/rpcd/acl.d/ || exit 1
 else
 	mkdir -p /usr/lib/lua/luci/controller
-	cp /tmp/luci-staging/legacy/controller/esurfingclient.lua /usr/lib/lua/luci/controller/
+	cp /tmp/luci-staging/legacy/controller/esurfingclient.lua /usr/lib/lua/luci/controller/ || exit 1
 	mkdir -p /usr/lib/lua/luci/view
-	cp /tmp/luci-staging/legacy/view/esurfingclient.htm /usr/lib/lua/luci/view/
+	cp /tmp/luci-staging/legacy/view/esurfingclient.htm /usr/lib/lua/luci/view/ || exit 1
 fi
+
+rm -f /tmp/luci-staging/new/view/esurfingclient.js \
+      /tmp/luci-staging/new/menu.d/luci-app-esurfingclient.json \
+      /tmp/luci-staging/new/acl.d/luci-app-esurfingclient.json \
+      /tmp/luci-staging/legacy/controller/esurfingclient.lua \
+      /tmp/luci-staging/legacy/view/esurfingclient.htm
+rmdir /tmp/luci-staging/new/view /tmp/luci-staging/new/menu.d /tmp/luci-staging/new/acl.d \
+      /tmp/luci-staging/legacy/controller /tmp/luci-staging/legacy/view \
+      /tmp/luci-staging/new /tmp/luci-staging/legacy /tmp/luci-staging 2>/dev/null || true
+[ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload 2>/dev/null
 
 echo "LuCI 页面配置完成"
 exit 0
@@ -68,6 +78,8 @@ rm -f /usr/lib/lua/luci/controller/esurfingclient.lua
 rm -f /www/luci-static/resources/view/esurfingclient.js
 rm -f /usr/share/luci/menu.d/luci-app-esurfingclient.json
 rm -f /usr/lib/lua/luci/view/esurfingclient.htm
+rm -f /usr/share/rpcd/acl.d/luci-app-esurfingclient.json
+[ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload 2>/dev/null
 
 echo "ESurfingClient LuCI 已移除"
 exit 0

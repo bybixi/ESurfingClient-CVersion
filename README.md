@@ -119,6 +119,7 @@ mipsel_24kc # mipsel_24kc 即为要下载的架构
 - 程序运行时, logs 目录下会生成实时更新的 run.log 日志文件
 - 程序退出时, run.log 日志文件会被重命名为 <时间>.log (比如 19700101-114514.log)
 - 日志行数超过 10000 行会进行轮转操作
+- OpenWrt 服务启动和停止时，若没有运行中的认证实例，归档与轮转日志合计保留最近 10 份
 
 ## 广东天翼校园网 QQ 交流群 (转自 [ESurfingPy-CLI](https://github.com/Pandaft/ESurfingPy-CLI))
 
